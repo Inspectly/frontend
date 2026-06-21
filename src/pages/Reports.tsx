@@ -60,8 +60,14 @@ const EXTRACTION_STATUS_CONFIG: Record<
   NONE:        { label: "No tasks",    className: "bg-gray-100 text-gray-600" },
   PENDING:     { label: "Queued",      className: "bg-amber-100 text-amber-700" },
   IN_PROGRESS: { label: "Processing",  className: "bg-blue-100 text-blue-700" },
-  COMPLETED:   { label: "Completed",   className: "bg-green-100 text-green-700" },
+  COMPLETED:   { label: "Extracted",   className: "bg-green-100 text-green-700" },
   FAILED:      { label: "Failed",      className: "bg-red-100 text-red-700" },
+};
+
+const REVIEW_STATUS_CONFIG: Record<string, { label: string; className: string }> = {
+  not_reviewed: { label: "Needs Review", className: "bg-amber-100 text-amber-700" },
+  in_review:    { label: "In Review",    className: "bg-blue-100 text-blue-700" },
+  completed:    { label: "Reviewed",     className: "bg-green-100 text-green-700" },
 };
 
 const normalizeTaskStatus = (raw?: string): ExtractionStatus => {
@@ -134,7 +140,7 @@ const IssueRow: React.FC<IssueRowProps> = ({ issue, onClick }) => {
 
 interface ExtractionRowProps {
   report: ReportType;
-  onClick: () => void;
+  onClick: (extractionStatus: ExtractionStatus, reviewStatus: string) => void;
 }
 
 const ExtractionRow: React.FC<ExtractionRowProps> = ({ report, onClick }) => {
@@ -143,7 +149,6 @@ const ExtractionRow: React.FC<ExtractionRowProps> = ({ report, onClick }) => {
   // poll entirely once the latest task hits COMPLETED/FAILED.
   const [done, setDone] = useState(false);
   const { data: tasks = [] } = useGetTasksByReportIdQuery(report.id, {
-    skip: done,
     pollingInterval: done ? 0 : 30000,
     refetchOnMountOrArgChange: true,
   });
@@ -165,12 +170,14 @@ const ExtractionRow: React.FC<ExtractionRowProps> = ({ report, onClick }) => {
   }, [status]);
 
   const cfg = EXTRACTION_STATUS_CONFIG[status];
+  const reviewStatus = (report.review_status ?? "not_reviewed") as string;
+  const reviewCfg = REVIEW_STATUS_CONFIG[reviewStatus] ?? REVIEW_STATUS_CONFIG["not_reviewed"];
   const isActive = status === "PENDING" || status === "IN_PROGRESS";
   const isFailed = status === "FAILED";
 
   return (
     <div
-      onClick={onClick}
+      onClick={() => onClick(status, reviewStatus)}
       className="flex items-center gap-4 px-5 py-4 bg-card border border-border rounded-xl hover:shadow-sm cursor-pointer transition-all"
     >
       {/* Icon */}
@@ -201,13 +208,16 @@ const ExtractionRow: React.FC<ExtractionRowProps> = ({ report, onClick }) => {
         </p>
       </div>
 
-      {/* Status pill */}
+      {/* Status pills */}
       <div className="flex items-center gap-2 shrink-0">
-        <span
-          className={`text-xs font-semibold px-3 py-1 rounded-full ${cfg.className}`}
-        >
+        <span className={`text-xs font-semibold px-3 py-1 rounded-full ${cfg.className}`}>
           {cfg.label}
         </span>
+        {status === "COMPLETED" && (
+          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${reviewCfg.className}`}>
+            {reviewCfg.label}
+          </span>
+        )}
         <FontAwesomeIcon icon={faEye} className="text-muted-foreground/50 text-sm ml-1" />
       </div>
     </div>
@@ -447,11 +457,13 @@ const Reports: React.FC = () => {
                   <ExtractionRow
                     key={report.id}
                     report={report}
-                    onClick={() =>
-                      navigate(`/listings/${listingId}/reports/${report.id}`, {
-                        state: { report },
-                      })
-                    }
+                    onClick={(extractionStatus, reviewStatus) => {
+                      if (extractionStatus === "COMPLETED" && reviewStatus !== "completed") {
+                        navigate(`/listings/${listingId}/reports/${report.id}/review`, { state: { report } });
+                      } else {
+                        navigate(`/listings/${listingId}/reports/${report.id}`, { state: { report } });
+                      }
+                    }}
                   />
                 ))}
             </div>
