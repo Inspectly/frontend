@@ -204,4 +204,7 @@ const IssueItem: React.FC<IssueItemProps> = ({ issue, address, myOffer, myAssess
   );
 };
 
-export default IssueItem;
+// Memoized: the marketplace grid renders up to 12 of these, and parent state
+// changes (modal open/close, paging, typing) would otherwise re-render every
+// card. Props are stable per issue, so memoization avoids the wasted work.
+export default React.memo(IssueItem);

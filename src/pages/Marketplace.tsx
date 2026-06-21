@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -14,12 +14,13 @@ import HeroBand from "../components/dashboard/HeroBand";
 import PropertyThumbnail from "../components/dashboard/PropertyThumbnail";
 import { getRelativeTime } from "../utils/dateUtils";
 import {
-  useGetAddressesByIssueIdsMutation,
+  useGetAddressesForIssueIdsQuery,
   useGetPaginatedIssuesQuery,
 } from "../features/api/issuesApi";
 import { useGetListingsQuery } from "../features/api/listingsApi";
 import { useGetClientsQuery } from "../features/api/clientsApi";
 import { useGetVendorByVendorUserIdQuery } from "../features/api/vendorsApi";
+import { useGetVendorTypesQuery } from "../features/api/vendorTypesApi";
 import { useGetOffersByVendorIdQuery } from "../features/api/issueOffersApi";
 import { useGetAssessmentsByUserIdQuery } from "../features/api/issueAssessmentsApi";
 import IssueItem from "../components/IssueItem";
@@ -39,8 +40,13 @@ import {
   Listing,
 } from "../types";
 import { RootState } from "../store/store";
-import { marketplacePrefetchService } from "../services/marketplacePrefetchService";
-import { normalizeAndCapitalize } from "../utils/typeNormalizer";
+import { expandTypeTokens, normalizeAndCapitalize, toBackendType } from "../utils/typeNormalizer";
+
+/** A marketplace-eligible issue: open and not yet assigned to a vendor. */
+const isOpenUnassigned = (issue: IssueType): boolean => {
+  const status = (issue.status || "").toLowerCase().replace("status.", "");
+  return status === "open" && !issue.vendor_id;
+};
 
 const Marketplace: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -105,25 +111,11 @@ const Marketplace: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
   
-  // Normalize URL type param to match dropdown values
-  const normalizeTypeParam = (type: string | null): string => {
-    if (!type) return "";
-    const normalized = type.toLowerCase();
-    // Map vendor types to issue types
-    const typeMapping: Record<string, string> = {
-      general: 'other',
-      electrician: 'electrical',
-      plumber: 'plumbing',
-      painter: 'painting',
-      roofer: 'roofing',
-      carpenter: 'carpentry',
-      landscaper: 'landscaping',
-    };
-    return typeMapping[normalized] || normalized;
-  };
-  
+  // `selectedType` holds the EXACT backend type token (e.g. "electrician").
+  // URL params are coerced to a backend token so legacy category-style links
+  // (?type=electrical) still resolve.
   const [selectedType, setSelectedType] = useState(() => {
-    return normalizeTypeParam(searchParams.get('type'));
+    return toBackendType(searchParams.get('type'));
   });
   const [selectedCity, setSelectedCity] = useState(() => {
     return searchParams.get('city') || "";
@@ -153,7 +145,7 @@ const Marketplace: React.FC = () => {
   useEffect(() => {
     const type = searchParams.get('type');
     const city = searchParams.get('city');
-    if (type) setSelectedType(normalizeTypeParam(type));
+    if (type) setSelectedType(toBackendType(type));
     if (city) setSelectedCity(city);
   }, []); // Only run on mount
 
@@ -173,42 +165,11 @@ const Marketplace: React.FC = () => {
     }
   }, [groupByAddress, view, setSearchParams]);
 
-  // Type mapping to handle variations in issue types
-  const getTypeVariations = useCallback((selectedType: string): string[] => {
-    const typeMap: Record<string, string[]> = {
-      electrical: ['electrical', 'electrician', 'electric', 'wiring', 'outlet', 'circuit'],
-      plumbing: ['plumbing', 'plumber', 'pipe', 'pipes', 'water', 'drain', 'faucet', 'toilet'],
-      hvac: ['hvac', 'heating', 'cooling', 'furnace', 'ac', 'air conditioning', 'ventilation'],
-      roofing: ['roofing', 'roof', 'roofer', 'shingle', 'shingles', 'gutter', 'gutters'],
-      flooring: ['flooring', 'floor', 'floors', 'carpet', 'hardwood', 'tile', 'laminate'],
-      painting: ['painting', 'paint', 'painter', 'wall', 'walls', 'interior', 'exterior'],
-      landscaping: ['landscaping', 'landscape', 'landscaper', 'yard', 'garden', 'lawn', 'tree'],
-      structural: ['structural', 'structure', 'foundation', 'beam', 'support', 'framing', 'load bearing'],
-      'dry wall': ['dry wall', 'drywall', 'wall', 'sheetrock', 'gypsum', 'patching', 'texture'],
-      carpentry: ['carpentry', 'carpenter', 'wood', 'trim', 'cabinet', 'door', 'window', 'molding'],
-      other: ['other', 'misc', 'miscellaneous', 'general', 'repair', 'maintenance']
-    };
-    
-    return typeMap[selectedType] || [selectedType];
-  }, []);
-
-  // Map vendor type to issue type for filtering
-  const vendorTypeToIssueType: Record<string, string> = {
-    electrician: 'electrical',
-    plumber: 'plumbing',
-    painter: 'painting',
-    roofer: 'roofing',
-    carpenter: 'carpentry',
-    landscaper: 'landscaping',
-    hvac: 'hvac',
-    general: 'other',
-  };
-  
-  // Get vendor's primary specialty mapped to issue type
-  const vendorSpecialtyAsIssueType = useMemo(() => {
+  // The vendor's primary specialty, as the exact backend token (no conversion —
+  // vendor_types are already stored in the backend's token vocabulary).
+  const vendorPrimaryType = useMemo(() => {
     if (!vendor?.vendor_types) return null;
-    const primaryType = vendor.vendor_types.toLowerCase().split(',')[0]?.trim();
-    return vendorTypeToIssueType[primaryType] || primaryType || null;
+    return vendor.vendor_types.toLowerCase().split(',')[0]?.trim() || null;
   }, [vendor?.vendor_types]);
   
   // Auto-apply vendor's filters on first load (only if no URL params)
@@ -221,178 +182,195 @@ const Marketplace: React.FC = () => {
     
     // Only auto-apply if no URL params are set
     if (!urlType && !urlCity) {
-      if (vendorSpecialtyAsIssueType) {
-        setSelectedType(vendorSpecialtyAsIssueType);
+      if (vendorPrimaryType) {
+        setSelectedType(vendorPrimaryType);
       }
       if (vendor.city) {
         setSelectedCity(vendor.city);
       }
     }
     setHasAutoApplied(true);
-  }, [isVendor, vendor, vendorSpecialtyAsIssueType, searchParams, hasAutoApplied]);
+  }, [isVendor, vendor, vendorPrimaryType, searchParams, hasAutoApplied]);
 
-  // Determine API parameters - fetch all available data when grouping or type filtering
-  const apiParams = useMemo(() => {
-    return {
-      page: (groupByAddress || selectedType) ? 1 : currentPage,
-      size: (groupByAddress || selectedType) ? maxFetchLimit : itemsPerPage, // Use configurable limit for grouping
-      search: searchTerm.trim(),
-      type: "", // Don't send type to API, we'll filter client-side for better matching
+  // Debounce the free-text search so typing no longer fires one request per
+  // keystroke (the input stays responsive via `searchTerm`; the query uses the
+  // debounced value).
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const handle = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
+    return () => clearTimeout(handle);
+  }, [searchTerm]);
+
+  // Grouping is the only mode that still needs a wide window: it bundles many
+  // jobs per property, so we pull up to `maxFetchLimit` and group locally.
+  // Everything else (including type filtering) is paginated by the server.
+  const needsWideWindow = groupByAddress;
+
+  const isTypeFiltered = Boolean(selectedType);
+
+  // BASE query — used only when NO type is selected ("Any type"). The backend
+  // applies city/state/search and paginates; we render exactly what it returns.
+  const baseParams = useMemo(
+    () => ({
+      page: needsWideWindow ? 1 : currentPage,
+      size: needsWideWindow ? maxFetchLimit : itemsPerPage,
+      search: debouncedSearch,
+      type: "",
       city: selectedCity,
       state: selectedProvince,
       vendor_assigned: false,
-    };
-  }, [currentPage, itemsPerPage, searchTerm, selectedType, selectedCity, selectedProvince, groupByAddress, maxFetchLimit]);
+    }),
+    [needsWideWindow, currentPage, itemsPerPage, debouncedSearch, selectedCity, selectedProvince, maxFetchLimit]
+  );
+  const baseQuery = useGetPaginatedIssuesQuery(baseParams, { skip: isTypeFiltered });
 
-  // Check if we should use prefetched data (when no filters are applied)
-  const shouldUsePrefetch = useMemo(() => {
-    return !searchTerm.trim() && !selectedType && !selectedCity && !selectedProvince;
-  }, [searchTerm, selectedType, selectedCity, selectedProvince]);
-
-  // Try to get prefetched data
-  const prefetchedData = useMemo(() => {
-    if (shouldUsePrefetch) {
-      return marketplacePrefetchService.findCachedData(groupByAddress);
-    }
-    return null;
-  }, [shouldUsePrefetch, groupByAddress]);
-
-  // API query - skip if we have valid prefetched data
-  const { data, error, isLoading } = useGetPaginatedIssuesQuery(apiParams, {
-    skip: shouldUsePrefetch && !!prefetchedData,
-  });
-
-  // Query for unassigned issues (for display and filtering)
-  const allUnassignedQueryParams = {
+  // TYPE FAN-OUT (temporary) — the stored `type` vocabulary is inconsistent
+  // (AI-extracted UPPERCASE categories like "ELECTRICAL" vs manually created
+  // lowercase occupations like "electrician") and the backend `type` filter is
+  // exact + case-sensitive. So for a selected vendor type we query each known
+  // equivalent token in parallel (wide window) and merge. Each issue has exactly
+  // one type, so the result sets are disjoint — no dedupe needed, totals sum.
+  // Capped at MAX_TYPE_TOKENS (3) equivalents → 3 fixed query hooks.
+  const typeTokens = useMemo(() => expandTypeTokens(selectedType), [selectedType]);
+  const fanParamsFor = (token?: string) => ({
     page: 1,
     size: maxFetchLimit,
-    search: "",
-    type: "",
-    city: "",
-    state: "",
-    vendor_assigned: false, // Only unassigned issues
-  };
+    search: debouncedSearch,
+    type: token ?? "",
+    city: selectedCity,
+    state: selectedProvince,
+    vendor_assigned: false,
+  });
+  const fan0 = useGetPaginatedIssuesQuery(fanParamsFor(typeTokens[0]), {
+    skip: !isTypeFiltered || !typeTokens[0],
+  });
+  const fan1 = useGetPaginatedIssuesQuery(fanParamsFor(typeTokens[1]), {
+    skip: !isTypeFiltered || !typeTokens[1],
+  });
+  const fan2 = useGetPaginatedIssuesQuery(fanParamsFor(typeTokens[2]), {
+    skip: !isTypeFiltered || !typeTokens[2],
+  });
 
-  const { data: allUnassignedData, isLoading: isLoadingAllUnassigned } = useGetPaginatedIssuesQuery(allUnassignedQueryParams);
+  const fanFetching = fan0.isFetching || fan1.isFetching || fan2.isFetching;
+  const fanHasData = Boolean(fan0.data || fan1.data || fan2.data);
+  const fanError = fan0.error || fan1.error || fan2.error;
+
+  // Merge the (disjoint) typed result sets and sort newest-first. NOTE: each
+  // token is fetched a single wide page (size = maxFetchLimit, max 100), so a
+  // single token with >100 matches is truncated. Acceptable as a temp bridge;
+  // the backend canonicalization removes the need for fan-out entirely.
+  const fanItems = useMemo(() => {
+    const merged: IssueType[] = [];
+    [fan0.data, fan1.data, fan2.data].forEach((d) => {
+      if (d?.items) merged.push(...d.items);
+    });
+    return merged
+      .filter(isOpenUnassigned)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fan0.data, fan1.data, fan2.data]);
+  const fanTotal = (fan0.data?.total || 0) + (fan1.data?.total || 0) + (fan2.data?.total || 0);
 
   // Fetch ALL listings to get all available cities/states for dropdowns
   // This shows all locations where properties exist, regardless of issues
   const { data: allListings, isLoading: isLoadingListings } = useGetListingsQuery();
   const { data: allClients } = useGetClientsQuery();
 
-  // Get addresses for issues
-  const [getAddressesByIssueIds] = useGetAddressesByIssueIdsMutation();
-  const [addresses, setAddresses] = useState<IssueAddress[]>([]);
-  const [, setIsLoadingAddresses] = useState(true);
+  // The marketplace type dropdown is driven by the same vendor_types source the
+  // creation flows use, so its option values are exactly the tokens the backend
+  // filters on — no client-side translation needed.
+  const { data: vendorTypes = [] } = useGetVendorTypesQuery();
 
-  // Use prefetched data if available, otherwise use API data
-  // Filter to only show open, unassigned issues on the marketplace
-  const rawIssues = useMemo(() => {
-    const issues = prefetchedData?.items || data?.items || [];
-    return issues.filter((issue: IssueType) => {
-      // Only show open issues (status check)
-      const status = (issue.status || "").toLowerCase().replace("status.", "");
-      if (status !== "open") return false;
-      // Only show unassigned issues (no vendor assigned)
-      if (issue.vendor_id) return false;
-      return true;
-    });
-  }, [prefetchedData?.items, data?.items]);
+  // Simplified fallback: if a vendor filters by their specialty in their city
+  // and the backend has no such jobs (across ALL equivalent type tokens), show
+  // ALL open jobs in that city (with a note) instead of an empty page.
+  const cityFallbackActive = Boolean(
+    isTypeFiltered && selectedCity && fanHasData && !fanFetching && fanTotal === 0
+  );
 
-  // Pool for the search autocomplete: open + unassigned jobs that are already
-  // loaded (the unfiltered allUnassignedData set), so suggestions are instant
-  // and independent of the currently applied filters.
-  const searchPool = useMemo(() => {
-    return (allUnassignedData?.items || []).filter((issue: IssueType) => {
-      const status = (issue.status || "").toLowerCase().replace("status.", "");
-      if (status !== "open") return false;
-      if (issue.vendor_id) return false;
-      return true;
-    });
-  }, [allUnassignedData?.items]);
+  const fallbackParams = useMemo(
+    () => ({
+      page: needsWideWindow ? 1 : currentPage,
+      size: needsWideWindow ? maxFetchLimit : itemsPerPage,
+      search: debouncedSearch,
+      type: "", // any type, same city
+      city: selectedCity,
+      state: selectedProvince,
+      vendor_assigned: false,
+    }),
+    [needsWideWindow, currentPage, itemsPerPage, maxFetchLimit, debouncedSearch, selectedCity, selectedProvince]
+  );
 
-  // Apply client-side type filtering for better matching with smart fallbacks
-  const { filteredIssues, currentFilterMode } = useMemo(() => {
-    // Helper to filter by type
-    const filterByType = (issues: IssueType[], type: string) => {
-      const typeVariations = getTypeVariations(type);
-      return issues.filter((issue: IssueType) => {
-        const issueType = issue.type?.toLowerCase() || '';
-        return typeVariations.some(variation =>
-          issueType.includes(variation.toLowerCase()) ||
-          variation.toLowerCase().includes(issueType)
-        );
-      });
+  const { data: fallbackData } = useGetPaginatedIssuesQuery(fallbackParams, {
+    skip: !cityFallbackActive,
+  });
+
+  // Unify the three possible data paths into one rendered dataset:
+  //   1. city fallback (server-paginated, type="" in the city)
+  //   2. type fan-out (client-merged across equivalent tokens + client-paginated)
+  //   3. base query (no type — server-paginated)
+  const {
+    filteredIssues,
+    totalItems,
+    currentFilterMode,
+    isServerPaginated,
+  } = useMemo<{
+    filteredIssues: IssueType[];
+    totalItems: number;
+    currentFilterMode: "all" | "exact" | "city_only";
+    isServerPaginated: boolean;
+  }>(() => {
+    if (cityFallbackActive) {
+      const items = (fallbackData?.items || []).filter(isOpenUnassigned);
+      return {
+        filteredIssues: items,
+        totalItems: fallbackData?.total || 0,
+        currentFilterMode: "city_only",
+        isServerPaginated: true,
+      };
+    }
+    if (isTypeFiltered) {
+      // Merged set is fetched up to maxFetchLimit per token, so paginate over
+      // what we actually have (counts reflect fetched, not the raw server total).
+      return {
+        filteredIssues: fanItems,
+        totalItems: fanItems.length,
+        currentFilterMode: "exact",
+        isServerPaginated: false,
+      };
+    }
+    const items = (baseQuery.data?.items || []).filter(isOpenUnassigned);
+    return {
+      filteredIssues: items,
+      totalItems: baseQuery.data?.total || 0,
+      currentFilterMode: selectedCity ? "exact" : "all",
+      isServerPaginated: true,
     };
+  }, [cityFallbackActive, fallbackData, isTypeFiltered, fanItems, baseQuery.data, selectedCity]);
 
-    // Helper to filter by city (using addresses)
-    const filterByCity = (issues: IssueType[], city: string) => {
-      return issues.filter((issue: IssueType) => {
-        const address = addresses.find(a => a.issue_id === issue.id);
-        return address?.city?.toLowerCase() === city.toLowerCase();
-      });
-    };
+  // The autocomplete suggests from the current scoped result set. Typing drives
+  // the debounced server `search`, so suggestions reflect server-matched jobs.
+  const searchPool = filteredIssues;
 
-    // If no filters applied, return all
-    if (!selectedType && !selectedCity) {
-      return { filteredIssues: rawIssues, currentFilterMode: "all" as const };
-    }
-
-    // Try exact match first (both type and city if both are set)
-    let result = rawIssues;
-
-    if (selectedType) {
-      result = filterByType(result, selectedType);
-    }
-
-    // For city filtering, we need addresses loaded
-    if (selectedCity && addresses.length > 0) {
-      const cityFiltered = filterByCity(result, selectedCity);
-
-      // If we have results with both filters, return them
-      if (cityFiltered.length > 0) {
-        return { filteredIssues: cityFiltered, currentFilterMode: "exact" as const };
-      }
-
-      // Fallback: If type+city returns nothing, try just type
-      if (selectedType && result.length > 0) {
-        return { filteredIssues: result, currentFilterMode: "type_only" as const };
-      }
-
-      // Fallback: If just type returns nothing, try just city
-      if (selectedType) {
-        const cityOnly = filterByCity(rawIssues, selectedCity);
-        if (cityOnly.length > 0) {
-          return { filteredIssues: cityOnly, currentFilterMode: "city_only" as const };
-        }
-      }
-
-      // No results with any combination - show all
-      return { filteredIssues: rawIssues, currentFilterMode: "all" as const };
-    }
-
-    return { filteredIssues: result, currentFilterMode: "exact" as const };
-  }, [rawIssues, selectedType, selectedCity, getTypeVariations, addresses]);
-
-  // For ungrouped view, paginate the issues client-side when using prefetched
-  // data or filtering; otherwise the API already sent us the correct page.
+  // Grouping consumes the full set directly (and paginates groups below). The
+  // server-paginated paths already return the correct page; the fan-out path is
+  // a full merged set that we paginate client-side here.
   const issues = useMemo(() => {
-    if (!groupByAddress) {
-      if (prefetchedData?.items || selectedType) {
-        const startIndex = (currentPage - 1) * itemsPerPage;
-        const endIndex = startIndex + itemsPerPage;
-        return filteredIssues.slice(startIndex, endIndex);
-      }
-      // For API data without prefetch, return as-is (already paginated by server)
-      return filteredIssues;
-    }
-    return filteredIssues;
-  }, [filteredIssues, groupByAddress, currentPage, itemsPerPage, prefetchedData?.items, selectedType]);
+    if (groupByAddress || isServerPaginated) return filteredIssues;
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredIssues.slice(start, start + itemsPerPage);
+  }, [filteredIssues, groupByAddress, isServerPaginated, currentPage, itemsPerPage]);
 
-  // Calculate total items based on filtering
-  const totalItems = selectedType
-    ? filteredIssues.length  // Use filtered count when type filtering is applied
-    : (prefetchedData?.total || data?.total || 0);
+  // Resolve addresses for everything we might render (current results + any
+  // fallback results) via a cached query keyed by the sorted id list, so
+  // navigating back to a previously viewed page resolves them instantly.
+  const addressIssueIds = useMemo(() => {
+    return [...new Set(filteredIssues.map((i) => i.id))].sort((a, b) => a - b);
+  }, [filteredIssues]);
+
+  const { data: addresses = [] } = useGetAddressesForIssueIdsQuery(addressIssueIds, {
+    skip: addressIssueIds.length === 0,
+  });
 
   // Create address map for easy lookup
   const addressMap = useMemo(() => {
@@ -419,26 +397,6 @@ const Marketplace: React.FC = () => {
       return acc;
     }, {} as Record<number, Client>);
   }, [allClients]);
-
-  // Fetch addresses for displayed issues (for showing location info on cards)
-  useEffect(() => {
-    if (allUnassignedData?.items && allUnassignedData.items.length > 0) {
-      setIsLoadingAddresses(true);
-      const issueIds = allUnassignedData.items.map((issue) => issue.id);
-      getAddressesByIssueIds(issueIds)
-        .unwrap()
-        .then((fetchedAddresses) => {
-          setAddresses(fetchedAddresses);
-          setIsLoadingAddresses(false);
-        })
-        .catch((err) => {
-          console.error("Error fetching addresses:", err);
-          setIsLoadingAddresses(false);
-        });
-    } else if (!isLoadingAllUnassigned && (!allUnassignedData?.items || allUnassignedData.items.length === 0)) {
-      setIsLoadingAddresses(false);
-    }
-  }, [allUnassignedData?.items, getAddressesByIssueIds, isLoadingAllUnassigned]);
 
   // Extract unique cities and states from ALL listings (shows all available locations)
   const uniqueCities: string[] = useMemo(() => {
@@ -602,21 +560,25 @@ const Marketplace: React.FC = () => {
         ? "No open jobs match these filters yet — try widening your search."
         : "No open jobs right now — check back soon.";
     }
+    if (currentFilterMode === "city_only") {
+      return `No ${normalizeAndCapitalize(selectedType)} jobs in ${selectedCity} — showing ${n} open job${n === 1 ? "" : "s"} in the city instead.`;
+    }
     if (currentFilterMode === "exact" && hasAnyFilter) {
       return `${n} open job${n === 1 ? "" : "s"} matched — pick one and place your quote.`;
     }
-    if (currentFilterMode === "type_only" || currentFilterMode === "city_only") {
-      return `Couldn't find an exact match — showing ${n} close opportunit${n === 1 ? "y" : "ies"} instead.`;
-    }
     return `${n} open job${n === 1 ? "" : "s"} available — find the right fit and bid.`;
-  }, [groupByAddress, groupedIssues.length, totalItems, hasAnyFilter, currentFilterMode]);
+  }, [groupByAddress, groupedIssues.length, totalItems, hasAnyFilter, currentFilterMode, selectedType, selectedCity]);
 
   const isHeroQuiet = totalItems === 0 && !hasAnyFilter && !groupByAddress;
 
-  // Show the full-screen loader only while the API is loading and we have no
-  // prefetched data to fall back on.
-  const isDataLoading = isLoading && !prefetchedData;
-  const hasFatalError = !!error;
+  // Show the full-screen loader only on the initial load. For the type fan-out
+  // we render progressively: as soon as ANY equivalent-token query resolves we
+  // show results, so the loader clears after the first call rather than waiting
+  // on all of them.
+  const isDataLoading = isTypeFiltered
+    ? !fanHasData && fanFetching
+    : baseQuery.isLoading;
+  const hasFatalError = isTypeFiltered ? !!fanError && !fanHasData : !!baseQuery.error;
 
   if (isDataLoading) {
     return (
@@ -689,18 +651,14 @@ const Marketplace: React.FC = () => {
                     }}
                     className="w-full lg:w-[150px] pl-9 pr-3 py-2 border border-border rounded-xl focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors bg-card text-foreground text-sm"
                   >
+                    {/* Option values are the exact backend tokens from the
+                        vendor_types source; labels are display-only. */}
                     <option value="">Any type</option>
-                    <option value="electrical">Electrical</option>
-                    <option value="plumbing">Plumbing</option>
-                    <option value="hvac">HVAC</option>
-                    <option value="roofing">Roofing</option>
-                    <option value="flooring">Flooring</option>
-                    <option value="painting">Painting</option>
-                    <option value="landscaping">Landscaping</option>
-                    <option value="structural">Structural</option>
-                    <option value="dry wall">Dry Wall</option>
-                    <option value="carpentry">Carpentry</option>
-                    <option value="other">Other</option>
+                    {vendorTypes.map((vt) => (
+                      <option key={vt.id} value={vt.vendor_type}>
+                        {normalizeAndCapitalize(vt.vendor_type)}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -796,29 +754,18 @@ const Marketplace: React.FC = () => {
           </div>
         </div>
 
-        {/* Smart Filter Fallback Banner */}
-        {isVendor && currentFilterMode !== "exact" && currentFilterMode !== "all" && (selectedType || selectedCity) && (
+        {/* City fallback note: shown when there are no jobs for the selected
+            type in the chosen city, in which case we display all open jobs in
+            that city instead. */}
+        {currentFilterMode === "city_only" && (
           <div className="mb-6 px-5 py-4 rounded-2xl flex items-start gap-3 bg-gold-50 text-foreground border border-gold-200 shadow-card">
-            {currentFilterMode === "type_only"
-              ? <MapPin className="w-4 h-4 mt-1 flex-shrink-0 text-gold" />
-              : <Wrench className="w-4 h-4 mt-1 flex-shrink-0 text-gold" />
-            }
+            <Wrench className="w-4 h-4 mt-1 flex-shrink-0 text-gold" />
             <div>
               <p className="font-semibold">
-                {currentFilterMode === "type_only" && (
-                  <>No {normalizeAndCapitalize(selectedType)} jobs found in {selectedCity}</>
-                )}
-                {currentFilterMode === "city_only" && (
-                  <>No {normalizeAndCapitalize(selectedType)} jobs available</>
-                )}
+                No {normalizeAndCapitalize(selectedType)} jobs in {selectedCity} right now
               </p>
               <p className="text-sm mt-1 text-muted-foreground">
-                {currentFilterMode === "type_only" && (
-                  <>Showing {normalizeAndCapitalize(selectedType)} opportunities in other areas. Consider expanding your service area.</>
-                )}
-                {currentFilterMode === "city_only" && (
-                  <>Showing other job types in {selectedCity}. Consider adding more specialties to your profile.</>
-                )}
+                Showing all open jobs in {selectedCity} instead — check back later for {normalizeAndCapitalize(selectedType)} work.
               </p>
             </div>
           </div>

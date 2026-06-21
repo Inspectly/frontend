@@ -1,5 +1,5 @@
 import React from "react";
-import { Loader2, Check } from "lucide-react";
+import { Check } from "lucide-react";
 import {
   BidStage,
   BID_STAGE_LABELS,
@@ -19,8 +19,8 @@ interface BidStatusButtonProps {
 
 /**
  * Single source of truth for the vendor's bid CTA. It morphs through the
- * lifecycle: gold call-to-action → greyed "awaiting confirmation" (with a
- * spinner) → green "accepted" (with a check).
+ * lifecycle: gold call-to-action → greyed "awaiting confirmation" → green
+ * "accepted" (with a check).
  */
 const BidStatusButton: React.FC<BidStatusButtonProps> = ({
   stage,
@@ -42,10 +42,8 @@ const BidStatusButton: React.FC<BidStatusButtonProps> = ({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      aria-busy={waiting}
       className={`flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors disabled:cursor-default ${variant} ${className}`}
     >
-      {waiting && <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" />}
       {accepted && <Check className="w-4 h-4 flex-shrink-0" />}
       <span className="truncate">{BID_STAGE_LABELS[stage]}</span>
     </button>

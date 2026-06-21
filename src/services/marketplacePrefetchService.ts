@@ -3,32 +3,30 @@ import { issuesApi } from '../features/api/issuesApi';
 
 /**
  * Marketplace Prefetch Service
- * 
- * This service prefetches marketplace data in the background to improve
- * perceived performance when users navigate to the marketplace.
- * 
- * Key features:
- * - Fetches unfiltered issues (both grouped and ungrouped) 
- * - Stores data in sessionStorage for fast access
- * - Manages prefetch lifecycle (start/stop/clear)
- * - Handles paginated fetching to get complete datasets
+ *
+ * Warms the RTK Query cache for the marketplace's default view shortly after
+ * login so the first paint is instant when the vendor navigates there.
+ *
+ * This intentionally does NOT fetch the entire unassigned-issues table. The
+ * marketplace now filters server-side (city/state/search) and paginates on the
+ * backend, so we only need to warm the small, scoped queries the page issues on
+ * mount. RTK Query owns the cache lifetime (keepUnusedDataFor), so there is no
+ * sessionStorage bookkeeping here.
  */
 
-const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
-const GROUPED_CACHE_PREFIX = 'marketplace_prefetch_grouped_';
-const UNGROUPED_CACHE_PREFIX = 'marketplace_prefetch_ungrouped_';
+const VENDOR_ASSIGNED = false;
+const DEFAULT_PAGE_SIZE = 12; // matches Marketplace itemsPerPage
+const WIDE_PAGE_SIZE = 100;   // matches Marketplace maxFetchLimit (type/grouped view)
 
-interface CacheEntry {
-  data: any;
-  timestamp: number;
-  expectedTotal: number;
-  key: string;
+interface WarmParams {
+  /** The vendor's home city, when known, so the auto-applied filter is warm. */
+  city?: string;
 }
 
 class MarketplacePrefetchService {
   private dispatch: AppDispatch | null = null;
   private isRunning = false;
-  private abortController: AbortController | null = null;
+  private subscriptions: { unsubscribe: () => void }[] = [];
 
   public initialize(dispatch: AppDispatch): void {
     this.dispatch = dispatch;
@@ -38,204 +36,91 @@ class MarketplacePrefetchService {
     return this.isRunning;
   }
 
-  public async startPrefetch(): Promise<void> {
+  public async startPrefetch(params: WarmParams = {}): Promise<void> {
     if (!this.dispatch) {
       console.warn('Prefetch service not initialized with dispatch');
       return;
     }
-
-    if (this.isRunning) {
-      return; // Already running
-    }
+    if (this.isRunning) return;
 
     this.isRunning = true;
-    this.abortController = new AbortController();
 
     try {
-      // Clear old cache before fetching new data to prevent quota issues
-      this.clearPrefetchCache();
-      
-      // Fetch all issues with pagination
-      const { issues, expectedTotal } = await this.fetchAllIssues();
-      
-      if (this.abortController?.signal.aborted) return;
+      const city = params.city?.trim() || '';
 
-      // Store both grouped and ungrouped cache entries
-      const ungroupedCacheKey = this.getUngroupedCacheKey({});
-      const groupedCacheKey = this.getGroupedCacheKey({});
+      // Warm the two query shapes the marketplace uses on mount: the default
+      // server-paginated first page, and the wider window used when a type or
+      // grouped view is active. Warm both the unfiltered view and (if known)
+      // the vendor's home-city view, since that filter auto-applies.
+      const warmups = [
+        { page: 1, size: DEFAULT_PAGE_SIZE, city: '' },
+        { page: 1, size: WIDE_PAGE_SIZE, city: '' },
+      ];
+      if (city) {
+        warmups.push({ page: 1, size: WIDE_PAGE_SIZE, city });
+      }
 
-      this.setCache(ungroupedCacheKey, {
-        items: issues,
-        total: expectedTotal
-      }, expectedTotal);
+      this.subscriptions = warmups.map(({ page, size, city: c }) =>
+        this.dispatch!(
+          issuesApi.endpoints.getPaginatedIssues.initiate({
+            page,
+            size,
+            search: '',
+            type: '',
+            city: c,
+            state: '',
+            vendor_assigned: VENDOR_ASSIGNED,
+          })
+        )
+      );
 
-      this.setCache(groupedCacheKey, {
-        items: issues,
-        total: expectedTotal
-      }, expectedTotal);
-
+      await Promise.allSettled(this.subscriptions.map((s) => s as unknown as Promise<unknown>));
     } catch (error) {
       if (error instanceof Error && error.name !== 'AbortError') {
         console.warn('Marketplace prefetch failed:', error);
       }
     } finally {
+      // Release our subscriptions; the cached data lives on per keepUnusedDataFor.
+      this.releaseSubscriptions();
       this.isRunning = false;
-      this.abortController = null;
     }
   }
 
   public stopPrefetch(): void {
-    if (this.abortController) {
-      this.abortController.abort();
-    }
+    this.releaseSubscriptions();
     this.isRunning = false;
   }
 
+  /**
+   * Backwards-compatible no-op-ish cleanup. The service no longer uses
+   * sessionStorage, but we clear any legacy entries a previous build may have
+   * left behind so they don't linger.
+   */
   public clearPrefetchCache(): void {
     try {
-      const keysToRemove = [];
+      const keysToRemove: string[] = [];
       for (let i = 0; i < sessionStorage.length; i++) {
         const key = sessionStorage.key(i);
-        if (key && (key.startsWith(GROUPED_CACHE_PREFIX) || key.startsWith(UNGROUPED_CACHE_PREFIX))) {
+        if (key && key.startsWith('marketplace_prefetch_')) {
           keysToRemove.push(key);
         }
       }
-      keysToRemove.forEach(key => sessionStorage.removeItem(key));
-    } catch (error) {
-      console.warn('Failed to clear prefetch cache:', error);
+      keysToRemove.forEach((key) => sessionStorage.removeItem(key));
+    } catch {
+      /* ignore */
     }
   }
 
-  private async fetchAllIssues(): Promise<{ issues: any[], expectedTotal: number }> {
-    if (!this.dispatch) throw new Error('Dispatch not initialized');
-
-    const pageSize = 100; // Backend max page size is 100
-    const MAX_PREFETCH_ISSUES = 10000; // Reasonable limit for prefetch performance
-    let currentPage = 1;
-    let allIssues: any[] = [];
-    let expectedTotal = 0;
-
-    // Fetch first page to get total count
-    const firstPageResult = await this.dispatch(
-      issuesApi.endpoints.getPaginatedIssues.initiate({
-        page: 1,
-        size: pageSize,
-        search: '',
-        type: '',
-        city: '',
-        state: '',
-        vendor_assigned: false,
-      })
-    );
-
-    if (!firstPageResult.data) {
-      throw new Error('Failed to fetch first page');
-    }
-
-    // Create a mutable copy - RTK Query returns frozen/immutable data
-    allIssues = [...(firstPageResult.data.items || [])];
-    expectedTotal = firstPageResult.data.total || 0;
-
-    // Fetch remaining pages if needed
-    while (allIssues.length < expectedTotal &&
-           allIssues.length < MAX_PREFETCH_ISSUES &&
-           currentPage < (firstPageResult.data.pages || 1)) {
-      if (this.abortController?.signal.aborted) break;
-
-      currentPage += 1;
-
-      const pageResult = await this.dispatch(
-        issuesApi.endpoints.getPaginatedIssues.initiate({
-          page: currentPage,
-          size: pageSize,
-          search: '',
-          type: '',
-          city: '',
-          state: '',
-          vendor_assigned: false,
-        })
-      );
-
-      if (pageResult.data?.items) {
-        allIssues.push(...pageResult.data.items);
+  private releaseSubscriptions(): void {
+    this.subscriptions.forEach((sub) => {
+      try {
+        sub.unsubscribe();
+      } catch {
+        /* ignore */
       }
-    }
-
-    return { issues: allIssues, expectedTotal };
-  }
-
-  private getUngroupedCacheKey(params: any): string {
-    return `${UNGROUPED_CACHE_PREFIX}${JSON.stringify(params)}`;
-  }
-
-  private getGroupedCacheKey(params: any): string {
-    return `${GROUPED_CACHE_PREFIX}${JSON.stringify(params)}`;
-  }
-
-  private setCache(key: string, data: any, expectedTotal: number): void {
-    const entry: CacheEntry = {
-      data,
-      timestamp: Date.now(),
-      expectedTotal,
-      key
-    };
-    try {
-      sessionStorage.setItem(key, JSON.stringify(entry));
-    } catch (error) {
-      // QuotaExceededError - try to clear old cache and retry once
-      if (error instanceof Error && error.name === 'QuotaExceededError') {
-        try {
-          this.clearPrefetchCache();
-          sessionStorage.setItem(key, JSON.stringify(entry));
-        } catch (retryError) {
-          // Silently fail if still can't cache - not critical for app functionality
-          console.debug('Prefetch cache skipped due to storage quota');
-        }
-      }
-    }
-  }
-
-  public getCache(key: string): any | null {
-    try {
-      const item = sessionStorage.getItem(key);
-      if (!item) return null;
-      
-      const entry: CacheEntry = JSON.parse(item);
-      const isExpired = Date.now() - entry.timestamp > CACHE_DURATION;
-      
-      if (isExpired) {
-        sessionStorage.removeItem(key);
-        return null;
-      }
-      
-      return entry.data;
-    } catch (error) {
-      console.warn('Failed to retrieve prefetch cache:', error);
-      return null;
-    }
-  }
-
-  public findCachedData(groupByAddress: boolean): any | null {
-    try {
-      const prefix = groupByAddress ? GROUPED_CACHE_PREFIX : UNGROUPED_CACHE_PREFIX;
-      
-      for (let i = 0; i < sessionStorage.length; i++) {
-        const key = sessionStorage.key(i);
-        if (key && key.startsWith(prefix)) {
-          const cachedData = this.getCache(key);
-          if (cachedData && cachedData.items && cachedData.items.length > 0) {
-            return cachedData;
-          }
-        }
-      }
-      return null;
-    } catch (error) {
-      console.warn('Failed to find cached data:', error);
-      return null;
-    }
+    });
+    this.subscriptions = [];
   }
 }
 
 export const marketplacePrefetchService = new MarketplacePrefetchService();
-
-
