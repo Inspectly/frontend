@@ -18,6 +18,7 @@ import {
 } from "../features/api/issuesApi";
 
 import { IssueStatus, IssueType, statusMapping } from "../types";
+import { toBackendType } from "../utils/typeNormalizer";
 import { ReportImage } from "../components/IssueImageManager";
 import ReviewIssueEditor from "../components/ReviewIssueEditor";
 import ReviewSidebar from "../components/ReviewSidebar";
@@ -321,7 +322,7 @@ export default function ReportReviewPage() {
       const created = await createIssue({
         report_id: Number(reportId),
         listing_id: Number(listingId),
-        type: formData.type,
+        type: toBackendType(formData.type), // send the exact backend token
         description: formData.description,
         summary: formData.summary,
         severity: mapUiSeverityToServer(formData.severity as UiSeverity),

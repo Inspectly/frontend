@@ -136,6 +136,19 @@ export const issuesApi = api.injectEndpoints({
       }),
     }),
 
+    // Cached query variant of the address lookup. Keyed by the (sorted) issue id
+    // list so navigating back to a previously viewed marketplace page resolves
+    // addresses instantly from cache instead of re-POSTing on every mount.
+    getAddressesForIssueIds: builder.query<IssueAddress[], number[]>({
+      query: (issueIds) => ({
+        url: "issues/addresses/issue_ids",
+        method: "POST",
+        body: { issue_ids: issueIds },
+      }),
+      keepUnusedDataFor: 300,
+      serializeQueryArgs: ({ queryArgs }) => [...queryArgs].sort((a, b) => a - b).join(","),
+    }),
+
     updateIssue: builder.mutation({
       query: (body) => {
         const { id, ...bodyWithoutId } = body; // Remove ID from body
@@ -295,6 +308,7 @@ export const {
   useGetIssueAddressByIdQuery,
   useGetAllIssueAddressesQuery,
   useGetAddressesByIssueIdsMutation,
+  useGetAddressesForIssueIdsQuery,
   useUpdateIssueMutation,
   useCreateIssueMutation,
   useDeleteIssueMutation,
