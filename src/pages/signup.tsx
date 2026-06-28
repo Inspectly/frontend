@@ -702,7 +702,7 @@ const Signup: React.FC = () => {
       setVendorTypeOptions(
         fetchedVendorTypes.map((type) => ({
           value: type.vendor_type,
-          label: type.vendor_type,
+          label: type.vendor_type.toUpperCase(),
         }))
       );
     }
