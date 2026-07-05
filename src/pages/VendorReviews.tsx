@@ -14,9 +14,14 @@ const VendorReviews: React.FC = () => {
   const { data: allReviews = [] } = useGetVendorReviewsByVendorUserIdQuery(Number(user?.id), {
     skip: !user?.id,
   });
-
+  console.log("Vendor user id", user?.id);
+  console.log("allReviews", allReviews);
+  
   const reviews = useMemo(() => {
-    return allReviews.filter((r: any) => r.status === "approved");
+    return allReviews.filter((r: any) => {
+      const status = String(r.status || "").toLowerCase();
+      return status === "approved" || status.includes("approved");
+    });
   }, [allReviews]);
 
   const { data: vendorOffers = [] } = useGetOffersByVendorIdQuery(Number(user?.id), {
