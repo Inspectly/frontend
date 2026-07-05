@@ -16,11 +16,11 @@ const VendorReviews: React.FC = () => {
   });
   console.log("Vendor user id", user?.id);
   console.log("allReviews", allReviews);
-  
+
   const reviews = useMemo(() => {
     return allReviews.filter((r: any) => {
       const status = String(r.status || "").toLowerCase();
-      return status === "approved" || status.includes("approved");
+      return status === "approved" || status === "pending";
     });
   }, [allReviews]);
 
@@ -179,7 +179,12 @@ const VendorReviews: React.FC = () => {
                             />
                           ))}
                         </div>
-                        {date && <span className="text-xs text-muted-foreground">· {date}</span>}
+                          {date && <span className="text-xs text-muted-foreground">· {date}</span>}
+                          {String(review.status || "").toLowerCase() === "pending" && (
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-700">
+                              Pending approval
+                            </span>
+                          )}
                       </div>
                       <p className="text-sm text-muted-foreground mt-2 leading-relaxed whitespace-pre-wrap">
                         {review.review}
