@@ -233,14 +233,15 @@ const HomeownerIssueCard: React.FC<HomeownerIssueCardProps> = ({
   }, [currentImageIndex, displayImageUrls.length]);
 
   const handleReviewSubmit = async (rating: number, review: string) => {
-    if (!issue.vendor_id || !userId) return;
+    if (!acceptedOffer?.vendor_id || !userId) return;
 
     try {
       await createVendorReview({
-        vendor_user_id: issue.vendor_id,
+        vendor_user_id: acceptedOffer?.vendor_id,
         user_id: userId,
         rating,
         review,
+        status: "approved",
       }).unwrap();
 
       // Complete the status change and mark review as completed (ensure images from Idb so we don't clear on server)
@@ -993,7 +994,7 @@ const HomeownerIssueCard: React.FC<HomeownerIssueCardProps> = ({
           setPendingStatusChange(null);
         }}
         onSubmit={handleReviewSubmit}
-        vendorName={allVendors.find(v => v.id === issue.vendor_id)?.name || "The Vendor"}
+        vendorName={allVendors.find(v => v.vendor_user_id === acceptedOffer?.vendor_id)?.name || "The Vendor"}
       />
 
       {/* Success/Error Feedback Modal */}
@@ -1063,19 +1064,10 @@ const HomeownerIssueCard: React.FC<HomeownerIssueCardProps> = ({
               </button>
               <button
                 className={`px-4 py-2 rounded-lg text-white text-sm font-semibold bg-emerald-600 ${BUTTON_HOVER}`}
-                onClick={async () => {
-                  try {
-                    const issueForUpdate = await getIssueForUpdate();
-                    await updateIssue(buildIssueUpdateBody(issueForUpdate, { 
-                      status: "completed",
-                      review_status: "completed",
-                    }, listing?.id)).unwrap();
-                    setShowApproveModal(false);
-                    confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-                    toast.success(`Work approved for ${issue.summary || "issue"}!`);
-                  } catch (err) {
-                    console.error("Failed to approve work", err);
-                  }
+                onClick={() => {
+                  setShowApproveModal(false);
+                  setPendingStatusChange("completed");
+                  setIsReviewModalOpen(true);
                 }}
               >
                 Approve
