@@ -8,6 +8,7 @@ export const vendorReviewsApi = api.injectEndpoints({
     }),
     getVendorReviewsByVendorUserId: builder.query<Vendor_Review[], number>({
       query: (vendorUserId) => `vendor_reviews/vendor_user_id/${vendorUserId}`,
+      providesTags: ["VendorReviews"],
     }),
     createVendorReview: builder.mutation<Vendor_Review, Partial<Vendor_Review>>({
       query: (body) => ({
@@ -15,6 +16,7 @@ export const vendorReviewsApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
+      invalidatesTags: ["VendorReviews"],
     }),
   }),
 });
