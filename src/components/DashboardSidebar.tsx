@@ -47,6 +47,9 @@ const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
   const user = useSelector((state: RootState) => state.auth.user);
   const isAuthReady = useSelector((state: RootState) => state.auth.authenticated);
   const isVendor = isAuthReady && user?.user_type === "vendor";
+  const isAdmin = isAuthReady && user?.user_type === "admin";
+  const showVendorNav = isVendor || isAdmin;
+  const showClientNav = !isVendor || isAdmin;
 
   const { data: vendor } = useGetVendorByVendorUserIdQuery(
     String(user?.id),
@@ -121,8 +124,57 @@ const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
             </Link>
           </li>
 
-          {isAuthReady && isVendor && (
+          {showClientNav && (
             <>
+              {isAdmin && <SectionLabel label="Client" />}
+              <li>
+                <Link
+                  to="/listings"
+                  className={`${navItemBase} ${
+                    activePage.startsWith("/listings") ? navItemActive : navItemInactive
+                  }`}
+                >
+                  <FontAwesomeIcon icon={faListCheck} className="mr-3 w-4" />
+                  <span>Properties</span>
+                </Link>
+              </li>
+
+              {(user?.user_type === "client" || isAdmin) && (
+                <li>
+                  <Link
+                    to="/offers"
+                    className={`${navItemBase} ${
+                      activePage === "/offers" ? navItemActive : navItemInactive
+                    }`}
+                  >
+                    <FontAwesomeIcon
+                      icon={faFileInvoiceDollar}
+                      className="mr-3 w-4"
+                    />
+                    <span>Offers</span>
+                  </Link>
+                </li>
+              )}
+
+              {!showVendorNav && (
+                <li>
+                  <Link
+                    to="/chat"
+                    className={`${navItemBase} ${
+                      activePage === "/chat" ? navItemActive : navItemInactive
+                    }`}
+                  >
+                    <FontAwesomeIcon icon={faCommentDots} className="mr-3 w-4" />
+                    <span>Chat</span>
+                  </Link>
+                </li>
+              )}
+            </>
+          )}
+
+          {showVendorNav && (
+            <>
+              {isAdmin && <SectionLabel label="Vendor" />}
               <li>
                 <Link
                   to={marketplaceLink}
@@ -175,52 +227,7 @@ const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
                   }`}
                 >
                   <FontAwesomeIcon icon={faCommentDots} className="mr-3 w-4" />
-                  <span>Messages</span>
-                </Link>
-              </li>
-            </>
-          )}
-
-          {!isVendor && (
-            <>
-              <li>
-                <Link
-                  to="/listings"
-                  className={`${navItemBase} ${
-                    activePage.startsWith("/listings") ? navItemActive : navItemInactive
-                  }`}
-                >
-                  <FontAwesomeIcon icon={faListCheck} className="mr-3 w-4" />
-                  <span>Properties</span>
-                </Link>
-              </li>
-
-              {user?.user_type === "client" && (
-                <li>
-                  <Link
-                    to="/offers"
-                    className={`${navItemBase} ${
-                      activePage === "/offers" ? navItemActive : navItemInactive
-                    }`}
-                  >
-                    <FontAwesomeIcon
-                      icon={faFileInvoiceDollar}
-                      className="mr-3 w-4"
-                    />
-                    <span>Offers</span>
-                  </Link>
-                </li>
-              )}
-
-              <li>
-                <Link
-                  to="/chat"
-                  className={`${navItemBase} ${
-                    activePage === "/chat" ? navItemActive : navItemInactive
-                  }`}
-                >
-                  <FontAwesomeIcon icon={faCommentDots} className="mr-3 w-4" />
-                  <span>Chat</span>
+                  <span>{isVendor ? "Messages" : "Chat"}</span>
                 </Link>
               </li>
             </>

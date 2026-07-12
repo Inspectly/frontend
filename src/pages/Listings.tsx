@@ -21,6 +21,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import ImageComponent from "../components/ImageComponent";
 import {
   useGetListingByUserIdQuery,
+  useGetListingsQuery,
   useCreateListingMutation,
   useUpdateListingMutation,
 } from "../features/api/listingsApi";
@@ -257,11 +258,24 @@ const CardSkeleton: React.FC<{ count?: number }> = ({ count = 4 }) => (
 
 const Listings: React.FC = () => {
   const user = useSelector((state: RootState) => state.auth.user);
+  const isAdmin = user?.user_type === "admin";
 
-  const { data: listings, error, isLoading } = useGetListingByUserIdQuery(
-    user?.id ?? 0,
-    { skip: !user?.id }
-  );
+  const {
+    data: ownListings,
+    error: ownError,
+    isLoading: ownLoading,
+  } = useGetListingByUserIdQuery(user?.id ?? 0, {
+    skip: !user?.id || isAdmin,
+  });
+  const {
+    data: allListings,
+    error: allError,
+    isLoading: allLoading,
+  } = useGetListingsQuery(undefined, { skip: !isAdmin });
+
+  const listings = isAdmin ? allListings : ownListings;
+  const error = isAdmin ? allError : ownError;
+  const isLoading = isAdmin ? allLoading : ownLoading;
   const { data: allIssues = [] } = useIssuesByListings(listings?.map((l) => l.id));
   const [createListing] = useCreateListingMutation();
   const [updateListing] = useUpdateListingMutation();
@@ -285,11 +299,11 @@ const Listings: React.FC = () => {
     }
   }, [searchParams, setSearchParams]);
 
-  // Filter listings by user and search query
+  // Filter listings by user (clients) and search query; admins see all
   const filteredListings = useMemo(
     () =>
       listings?.filter((listing) => {
-        if (listing?.user_id !== user?.id) return false;
+        if (!isAdmin && listing?.user_id !== user?.id) return false;
         if (!searchQuery.trim()) return true;
         const q = searchQuery.toLowerCase();
         return (
@@ -297,7 +311,7 @@ const Listings: React.FC = () => {
           listing?.city?.toLowerCase().includes(q)
         );
       }) ?? [],
-    [listings, user?.id, searchQuery]
+    [listings, user?.id, searchQuery, isAdmin]
   );
 
   // Build per-listing issue counts from flat issues list
@@ -369,7 +383,7 @@ const Listings: React.FC = () => {
       <div className="flex items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-foreground mb-0.5">
-            My Properties
+            {isAdmin ? "Properties" : "My Properties"}
           </h1>
           <p className="text-sm text-muted-foreground">
             {filteredListings.length}{" "}

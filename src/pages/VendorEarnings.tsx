@@ -27,7 +27,10 @@ const isCompleted = (status?: string) => {
 
 const VendorEarnings: React.FC = () => {
   const user = useSelector((s: RootState) => s.auth.user);
-  const { data: vendorOffers = [] } = useGetOffersByVendorIdQuery(Number(user?.id), { skip: !user?.id });
+  const isVendor = user?.user_type === "vendor";
+  const { data: vendorOffers = [] } = useGetOffersByVendorIdQuery(Number(user?.id), {
+    skip: !user?.id || !isVendor,
+  });
   const issueIds = useMemo(() => vendorOffers.map((o) => o.issue_id), [vendorOffers]);
   const { data: issues = [] } = useIssuesByIds(issueIds.length > 0 ? issueIds : undefined);
   const { data: listings = [] } = useGetListingsQuery();

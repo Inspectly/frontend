@@ -38,8 +38,8 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { useUpdateIssueMutation } from "../features/api/issuesApi";
 import { useIssuesByListings } from "../hooks/useIssuesByListings";
-import { useGetReportsByUserIdQuery } from "../features/api/reportsApi";
-import { useGetListingByUserIdQuery } from "../features/api/listingsApi";
+import { useGetReportsByUserIdQuery, useGetReportsQuery } from "../features/api/reportsApi";
+import { useGetListingByUserIdQuery, useGetListingsQuery } from "../features/api/listingsApi";
 import { useGetClientByUserIdQuery } from "../features/api/clientsApi";
 import { useGetVendorsQuery } from "../features/api/vendorsApi";
 import { issueOffersApi, useUpdateOfferMutation } from "../features/api/issueOffersApi";
@@ -137,14 +137,31 @@ interface OfferRow {
 const Offers: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
-  const userId = useSelector((state: RootState) => state.auth.user?.id);
+  const user = useSelector((state: RootState) => state.auth.user);
+  const userId = user?.id;
+  const isAdmin = user?.user_type === "admin";
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { data: reports = [], isLoading: isLoadingReports } = useGetReportsByUserIdQuery(userId, { skip: !userId });
-  const { data: listings = [] } = useGetListingByUserIdQuery(userId, { skip: !userId });
+  const { data: ownReports = [], isLoading: isLoadingOwnReports } = useGetReportsByUserIdQuery(userId, {
+    skip: !userId || isAdmin,
+  });
+  const { data: allReports = [], isLoading: isLoadingAllReports } = useGetReportsQuery(undefined, {
+    skip: !isAdmin,
+  });
+  const reports = isAdmin ? allReports : ownReports;
+  const isLoadingReports = isAdmin ? isLoadingAllReports : isLoadingOwnReports;
+
+  const { data: ownListings = [] } = useGetListingByUserIdQuery(userId, {
+    skip: !userId || isAdmin,
+  });
+  const { data: allListings = [] } = useGetListingsQuery(undefined, { skip: !isAdmin });
+  const listings = isAdmin ? allListings : ownListings;
+
   const { data: issues = [], isLoading: isLoadingIssues } = useIssuesByListings(listings?.map((l) => l.id));
   const refetchIssues = () => {};
-  const { data: client } = useGetClientByUserIdQuery(String(userId ?? ""), { skip: !userId });
+  const { data: client } = useGetClientByUserIdQuery(String(userId ?? ""), {
+    skip: !userId || isAdmin,
+  });
   const { data: vendors = [] } = useGetVendorsQuery();
   const { data: clientAssessments = [] } = useGetAssessmentsByClientIdUsersInteractionIdQuery(
     client?.id ?? 0,
@@ -269,9 +286,10 @@ const Offers: React.FC = () => {
   const [changeRequestMessage, setChangeRequestMessage] = useState("");
 
   const userIssues = useMemo(() => {
+    if (isAdmin) return issues;
     const userReportIds = reports.filter((r) => r.user_id === userId).map((r) => r.id);
     return issues.filter((issue) => userReportIds.includes(issue.report_id));
-  }, [issues, reports, userId]);
+  }, [issues, reports, userId, isAdmin]);
 
   const issueIdsKey = userIssues.map(i => i.id).sort().join(',');
 

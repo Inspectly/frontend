@@ -59,15 +59,16 @@ const VendorJobsPage: React.FC = () => {
   // Modal state
   const [selectedIssueId, setSelectedIssueId] = useState<number | null>(null);
 
-  // Queries
+  // Queries — skip vendor profile lookup when not a vendor (e.g. admin browse)
   useGetVendorByVendorUserIdQuery(String(user?.id), {
-    skip: !user?.id,
+    skip: !user?.id || user?.user_type !== "vendor",
   });
 
   // Note: Backend's vendor_id field actually stores vendor_user_id, not vendor table id
+  const isVendor = user?.user_type === "vendor";
   const { data: vendorOffers = [], isLoading } = useGetOffersByVendorIdQuery(
     Number(user?.id),
-    { skip: !user?.id, pollingInterval: 20000 }
+    { skip: !user?.id || !isVendor, pollingInterval: isVendor ? 20000 : 0 }
   );
   const { data: issues = [], refetch: refetchIssues } = useIssuesByIds(vendorOffers.length > 0 ? vendorOffers.map((o) => o.issue_id) : undefined);
 
@@ -79,7 +80,7 @@ const VendorJobsPage: React.FC = () => {
   const { data: listings = [] } = useGetListingsQuery();
   const { data: vendorAssessments = [] } = useGetAssessmentsByUserIdQuery(
     user?.id || 0,
-    { skip: !user?.id }
+    { skip: !user?.id || !isVendor }
   );
   const [fetchAssessmentsByInteraction] = useLazyGetAssessmentsByUsersInteractionIdQuery();
   const [fetchDisputesByOfferId] = useLazyGetDisputesByIssueOfferIdQuery();
@@ -567,7 +568,9 @@ const VendorJobsPage: React.FC = () => {
             <p className="text-gray-500 mb-6">
               {searchQuery
                 ? "Try adjusting your search or filters"
-                : "Start bidding on projects to see them here"}
+                : isVendor
+                  ? "Start bidding on projects to see them here"
+                  : "Vendor-scoped jobs appear here. Browse the marketplace to review open work."}
             </p>
             {!searchQuery && (
               <button

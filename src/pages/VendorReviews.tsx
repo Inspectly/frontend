@@ -5,22 +5,26 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { RootState } from "../store/store";
 import { IssueOfferStatus } from "../types";
-import { useGetVendorReviewsByVendorUserIdQuery } from "../features/api/vendorReviewsApi";
+import { useGetVendorReviewsByVendorUserIdQuery, useGetVendorReviewsQuery } from "../features/api/vendorReviewsApi";
 import { useGetOffersByVendorIdQuery } from "../features/api/issueOffersApi";
 import UserName from "../components/UserName";
 
 const VendorReviews: React.FC = () => {
   const user = useSelector((s: RootState) => s.auth.user);
-  const { data: allReviews = [] } = useGetVendorReviewsByVendorUserIdQuery(Number(user?.id), {
-    skip: !user?.id,
+  const isAdmin = user?.user_type === "admin";
+
+  const { data: ownReviews = [] } = useGetVendorReviewsByVendorUserIdQuery(Number(user?.id), {
+    skip: !user?.id || isAdmin,
   });
+  const { data: allReviewsData = [] } = useGetVendorReviewsQuery(undefined, { skip: !isAdmin });
+  const allReviews = isAdmin ? allReviewsData : ownReviews;
 
   const reviews = useMemo(() => {
     return allReviews.filter((r: any) => r.status === "approved");
   }, [allReviews]);
 
   const { data: vendorOffers = [] } = useGetOffersByVendorIdQuery(Number(user?.id), {
-    skip: !user?.id,
+    skip: !user?.id || isAdmin,
   });
 
   const stats = useMemo(() => {
