@@ -1,3 +1,5 @@
+import { getAuthToken } from "./authToken";
+
 const BASE_URL = import.meta.env.VITE_BE_BASE_URL || "/api/";
 
 const normalizeBaseUrl = (url: string) => (url.endsWith("/") ? url : `${url}/`);
@@ -16,8 +18,15 @@ export const uploadFileToImageUrl = async (file: File): Promise<string> => {
   const formData = new FormData();
   formData.append("image", file);
 
+  const headers: HeadersInit = {};
+  const token = await getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   const response = await fetch(IMAGES_ENDPOINT, {
     method: "POST",
+    headers,
     body: formData,
   });
 
