@@ -10,6 +10,9 @@ const normalizeOfferStatus = (status: string): IssueOfferStatus => {
   if (normalized === "rejected" || status === IssueOfferStatus.REJECTED) {
     return IssueOfferStatus.REJECTED;
   }
+  if (normalized === "pending" || status === IssueOfferStatus.PENDING) {
+    return IssueOfferStatus.PENDING;
+  }
   // Default to RECEIVED for "received" or any other status
   return IssueOfferStatus.RECEIVED;
 };

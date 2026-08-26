@@ -121,7 +121,21 @@ export const buildDashboardActivity = ({
       const vendor = vendorMap[o.vendor_id];
       const vendorName = vendor?.company_name || vendor?.name || "A vendor";
 
-      if (o.status === IssueOfferStatus.RECEIVED) {
+      if (o.status === IssueOfferStatus.PENDING) {
+        list.push({
+          id: `offer-upd-${o.id}`,
+          kind: "quote-received",
+          ts,
+          title: (
+            <span>
+              <span className="font-semibold text-foreground">{vendorName}</span>
+              <span className="text-muted-foreground"> requested a price update</span>
+            </span>
+          ),
+          subtitle: issueLabel,
+          onClick: onOpenIssue ? () => onOpenIssue(issue) : undefined,
+        });
+      } else if (o.status === IssueOfferStatus.RECEIVED) {
         list.push({
           id: `offer-rcv-${o.id}`,
           kind: "quote-received",

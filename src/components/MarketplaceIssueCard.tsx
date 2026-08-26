@@ -226,7 +226,11 @@ const MarketplaceIssueCard: React.FC<MarketplaceIssueCardProps> = ({
   const hasAcceptedOffer = useMemo(
     () =>
       issue.vendor_id != null ||
-      issueOffers.some((o) => o.status === IssueOfferStatus.ACCEPTED),
+      issueOffers.some(
+        (o) =>
+          o.status === IssueOfferStatus.ACCEPTED ||
+          o.status === IssueOfferStatus.PENDING
+      ),
     [issue.vendor_id, issueOffers]
   );
   const showFullAddress = hasAcceptedAssessment || hasAcceptedOffer;
@@ -242,7 +246,9 @@ const MarketplaceIssueCard: React.FC<MarketplaceIssueCardProps> = ({
     if (fromIssue) return fromIssue;
     return offersLoading ? initialMyOffer : undefined;
   }, [issueOffers, userId, offersLoading, initialMyOffer]);
-  const isMyOfferAccepted = myOffer?.status === IssueOfferStatus.ACCEPTED;
+  const isMyOfferAccepted =
+    myOffer?.status === IssueOfferStatus.ACCEPTED ||
+    myOffer?.status === IssueOfferStatus.PENDING;
 
   // The current vendor's own assessment request on this issue (if any).
   // Offers and assessments are mutually exclusive paths for the vendor.

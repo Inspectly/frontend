@@ -71,10 +71,14 @@ const Marketplace: React.FC = () => {
       const cur = map[o.issue_id];
       if (!cur) {
         map[o.issue_id] = o;
-      } else if (o.status === IssueOfferStatus.ACCEPTED) {
+      } else if (
+        o.status === IssueOfferStatus.ACCEPTED ||
+        o.status === IssueOfferStatus.PENDING
+      ) {
         map[o.issue_id] = o;
       } else if (
         cur.status !== IssueOfferStatus.ACCEPTED &&
+        cur.status !== IssueOfferStatus.PENDING &&
         new Date(o.created_at).getTime() > new Date(cur.created_at).getTime()
       ) {
         map[o.issue_id] = o;

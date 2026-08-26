@@ -249,7 +249,11 @@ const ActiveProjectsCard: React.FC<ActiveProjectsCardProps> = ({
         const listing = listings.find((l) => l.id === report?.listing_id);
         const offers = offersByIssueId[issue.id] || [];
         const pendingOffers = offers.filter((o) => o.status === IssueOfferStatus.RECEIVED);
-        const acceptedOffer = offers.find((o) => o.status === IssueOfferStatus.ACCEPTED);
+        const acceptedOffer = offers.find(
+          (o) =>
+            o.status === IssueOfferStatus.ACCEPTED ||
+            o.status === IssueOfferStatus.PENDING
+        );
         const issueVisits = calendarEvents.filter((e) => e.issue_id === issue.id);
         const confirmedVisit = issueVisits.find((e) => e.status === IssueAssessmentStatus.ACCEPTED);
         const pendingVisit = issueVisits.find((e) => e.status === IssueAssessmentStatus.RECEIVED);

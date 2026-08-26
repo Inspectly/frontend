@@ -21,7 +21,11 @@ const MyJobsWidget: React.FC<MyJobsWidgetProps> = ({ vendorOffers, issuesMap = {
 
   // Calculate job statistics
   const jobStats = useMemo(() => {
-    const activeJobs = vendorOffers.filter((offer) => offer.status === IssueOfferStatus.ACCEPTED);
+    const activeJobs = vendorOffers.filter(
+      (offer) =>
+        offer.status === IssueOfferStatus.ACCEPTED ||
+        offer.status === IssueOfferStatus.PENDING
+    );
     const pendingOffers = vendorOffers.filter((offer) => offer.status === IssueOfferStatus.RECEIVED);
     const totalRevenue = activeJobs.reduce((sum, offer) => sum + (offer.price || 0), 0);
 
@@ -46,6 +50,14 @@ const MyJobsWidget: React.FC<MyJobsWidgetProps> = ({ vendorOffers, issuesMap = {
   }, [jobStats]);
 
   const getStatusBadge = (status: IssueOfferStatus) => {
+    if (status === IssueOfferStatus.PENDING) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-1 bg-amber-100 text-amber-700 text-xs font-medium rounded-full">
+          <FontAwesomeIcon icon={faClock} className="w-3 h-3" />
+          Update pending
+        </span>
+      );
+    }
     if (status === IssueOfferStatus.ACCEPTED) {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 text-green-700 text-xs font-medium rounded-full">

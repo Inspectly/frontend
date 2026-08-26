@@ -254,16 +254,21 @@ const VendorDashboard: React.FC<DashboardProps> = ({ user }) => {
 
   // Real vendor metrics
   const vendorMetrics = useMemo(() => {
+    const hiredOffers = vendorOffers.filter(
+      (o) =>
+        o.status === IssueOfferStatus.ACCEPTED ||
+        o.status === IssueOfferStatus.PENDING
+    );
     const acceptedOffers = vendorOffers.filter((o) => o.status === IssueOfferStatus.ACCEPTED);
     const pendingOffers = vendorOffers.filter((o) => o.status === IssueOfferStatus.RECEIVED);
     const totalEarnings = acceptedOffers.reduce((sum, o) => sum + (o.price || 0), 0);
 
-    const completedJobs = acceptedOffers.filter((o) => {
+    const completedJobs = hiredOffers.filter((o) => {
       const issue = issuesMap[o.issue_id];
       return issue?.status === "Status.COMPLETED";
     }).length;
 
-    const activeJobs = acceptedOffers.filter((o) => {
+    const activeJobs = hiredOffers.filter((o) => {
       const issue = issuesMap[o.issue_id];
       return issue && issue.status !== "Status.COMPLETED";
     }).length;
@@ -298,7 +303,7 @@ const VendorDashboard: React.FC<DashboardProps> = ({ user }) => {
       thisWeekEarnings: thisWeek,
       pendingBids: pendingOffers.length,
       totalBids: vendorOffers.length,
-      acceptedCount: acceptedOffers.length,
+      acceptedCount: hiredOffers.length,
       outstandingBids: pendingOffers.reduce((sum, o) => sum + (o.price || 0), 0),
     };
   }, [vendorOffers, issuesMap]);
@@ -355,7 +360,11 @@ const VendorDashboard: React.FC<DashboardProps> = ({ user }) => {
     weekStart.setDate(now.getDate() - now.getDay());
     weekStart.setHours(0, 0, 0, 0);
     return vendorOffers.filter((o) => {
-      if (o.status !== IssueOfferStatus.ACCEPTED) return false;
+      if (
+        o.status !== IssueOfferStatus.ACCEPTED &&
+        o.status !== IssueOfferStatus.PENDING
+      )
+        return false;
       const issue = issuesMap[o.issue_id];
       if (!issue || issue.status === "Status.COMPLETED") return false;
       const d = new Date(o.updated_at || o.created_at || "");

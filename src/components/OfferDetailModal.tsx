@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { toast } from "react-hot-toast";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faXmark,
@@ -11,7 +12,7 @@ import {
   faCircleXmark,
   faPaperPlane,
 } from "@fortawesome/free-solid-svg-icons";
-import { IssueOffer, IssueOfferStatus, IssueType, Listing, Vendor } from "../types";
+import { IssueOffer, IssueOfferStatus, IssueType, Listing, OfferUpdateStatus, Vendor } from "../types";
 import { getIssueImageUrlsFromIssue } from "../utils/issueImageUtils";
 import VendorModal from "./VendorModal";
 import {
@@ -19,6 +20,12 @@ import {
   useCreateCommentMutation,
 } from "../features/api/commentsApi";
 import { useGetVendorReviewsByVendorUserIdQuery } from "../features/api/vendorReviewsApi";
+import {
+  useGetOfferUpdatesByIssueIdQuery,
+  useUpdateOfferUpdateMutation,
+} from "../features/api/issueOfferUpdatesApi";
+import { getLatestPendingOfferUpdate, toOfferUpdateWrite, toRestoreAcceptedOfferBody } from "../utils/offerStatus";
+import { useUpdateOfferMutation } from "../features/api/issueOffersApi";
 import UserName from "./UserName";
 
 const FALLBACK_HOUSE_IMAGE = "/images/property_card_holder.jpg";
@@ -48,6 +55,14 @@ const OfferDetailModal: React.FC<OfferDetailModalProps> = ({
 }) => {
   const [showVendorModal, setShowVendorModal] = useState(false);
   const [newComment, setNewComment] = useState("");
+  const [isUpdatingOffer, setIsUpdatingOffer] = useState(false);
+
+  const { data: offerUpdates = [] } = useGetOfferUpdatesByIssueIdQuery(issue.id, {
+    skip: !issue.id,
+  });
+  const [updateOfferUpdate] = useUpdateOfferUpdateMutation();
+  const [updateOffer] = useUpdateOfferMutation();
+  const pendingUpdate = getLatestPendingOfferUpdate(offerUpdates, offer.id);
 
   const issueImages = getIssueImageUrlsFromIssue(issue);
   const thumbSrc = issueImages[0] || FALLBACK_HOUSE_IMAGE;
@@ -69,9 +84,10 @@ const OfferDetailModal: React.FC<OfferDetailModalProps> = ({
   const [createComment, { isLoading: isPostingComment }] = useCreateCommentMutation();
 
   const status = offer.status;
-  const isPending = status === IssueOfferStatus.RECEIVED;
-  const isAccepted = status === IssueOfferStatus.ACCEPTED;
+  const isPending = status === IssueOfferStatus.RECEIVED && !pendingUpdate;
+  const isAccepted = status === IssueOfferStatus.ACCEPTED && !pendingUpdate;
   const isDeclined = status === IssueOfferStatus.REJECTED;
+  const isUpdatePending = !!pendingUpdate || status === IssueOfferStatus.PENDING;
 
   const formatDate = (iso: string) => {
     const date = new Date(iso.endsWith("Z") ? iso : `${iso}Z`);
@@ -116,7 +132,39 @@ const OfferDetailModal: React.FC<OfferDetailModalProps> = ({
     }
   };
 
+  const handleOfferUpdate = async (nextStatus: OfferUpdateStatus) => {
+    if (!pendingUpdate) return;
+    setIsUpdatingOffer(true);
+    try {
+      await updateOfferUpdate({
+        id: pendingUpdate.id,
+        body: toOfferUpdateWrite(pendingUpdate, nextStatus),
+      }).unwrap();
+      if (nextStatus === OfferUpdateStatus.REJECTED) {
+        await updateOffer(toRestoreAcceptedOfferBody(offer)).unwrap();
+      }
+      toast.success(
+        nextStatus === OfferUpdateStatus.ACCEPTED
+          ? "Price update accepted"
+          : "Price update rejected"
+      );
+    } catch (err) {
+      console.error("Failed to respond to offer update", err);
+      toast.error("Could not update the offer. Please try again.");
+    } finally {
+      setIsUpdatingOffer(false);
+    }
+  };
+
   const renderStatusPill = () => {
+    if (isUpdatePending) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+          <FontAwesomeIcon icon={faClock} className="w-3 h-3" />
+          Update pending
+        </span>
+      );
+    }
     if (isAccepted) {
       return (
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-green-50 text-green-700 border border-green-200">
@@ -248,10 +296,17 @@ const OfferDetailModal: React.FC<OfferDetailModalProps> = ({
           {/* Quote + Duration */}
           <div className="px-6 mt-4 grid grid-cols-2 gap-3">
             <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
-              <div className="text-xs text-gray-500">Quote Amount</div>
-              <div className="text-2xl font-bold text-gray-900 mt-1">
-                ${(offer.price || 0).toLocaleString()}
+              <div className="text-xs text-gray-500">
+                {pendingUpdate ? "Requested Amount" : "Quote Amount"}
               </div>
+              <div className="text-2xl font-bold text-gray-900 mt-1">
+                ${(pendingUpdate?.price ?? offer.price ?? 0).toLocaleString()}
+              </div>
+              {pendingUpdate && (
+                <div className="text-xs text-gray-500 mt-1 line-through">
+                  Current ${(offer.price || 0).toLocaleString()}
+                </div>
+              )}
             </div>
             <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
               <div className="text-xs text-gray-500">Est. Duration</div>
@@ -270,10 +325,14 @@ const OfferDetailModal: React.FC<OfferDetailModalProps> = ({
             <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
               <div className="flex items-center gap-2 mb-2 text-gray-900">
                 <FontAwesomeIcon icon={faMessage} className="w-3.5 h-3.5" />
-                <span className="font-semibold text-sm">Vendor Message</span>
+                <span className="font-semibold text-sm">
+                  {pendingUpdate ? "Update Reason" : "Vendor Message"}
+                </span>
               </div>
               <p className="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">
-                {offer.comment_vendor?.trim() || "No message from vendor."}
+                {pendingUpdate?.reason?.trim() ||
+                  offer.comment_vendor?.trim() ||
+                  "No message from vendor."}
               </p>
             </div>
           </div>
@@ -330,6 +389,27 @@ const OfferDetailModal: React.FC<OfferDetailModalProps> = ({
               </div>
             </div>
           </div>
+
+          {pendingUpdate && (
+            <div className="px-6 pb-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => handleOfferUpdate(OfferUpdateStatus.REJECTED)}
+                disabled={isProcessing || isUpdatingOffer}
+                className="px-5 py-2.5 rounded-xl border border-gray-300 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Reject update
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOfferUpdate(OfferUpdateStatus.ACCEPTED)}
+                disabled={isProcessing || isUpdatingOffer}
+                className="px-5 py-2.5 rounded-xl bg-gold text-white text-sm font-semibold hover:bg-foreground hover:text-background transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isUpdatingOffer ? "Processing..." : "Accept update"}
+              </button>
+            </div>
+          )}
 
           {/* Action buttons (only when Pending) */}
           {isPending && (

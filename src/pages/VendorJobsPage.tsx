@@ -284,7 +284,11 @@ const VendorJobsPage: React.FC = () => {
     if (activeTab === "active") {
       // Active: Accepted offers that are NOT completed
       filtered = filtered.filter((offer) => {
-        if (offer.status !== IssueOfferStatus.ACCEPTED) return false;
+        if (
+          offer.status !== IssueOfferStatus.ACCEPTED &&
+          offer.status !== IssueOfferStatus.PENDING
+        )
+          return false;
         const issue = issuesMap[offer.issue_id];
         return !isIssueCompleted(issue?.status);
       });
@@ -328,6 +332,7 @@ const VendorJobsPage: React.FC = () => {
         // Priority-based status sorting (most urgent first)
         const getPriority = (offer: IssueOffer): number => {
           if (offer.status === IssueOfferStatus.RECEIVED) return 1; // Pending - highest priority
+          if (offer.status === IssueOfferStatus.PENDING) return 1;
           if (offer.status === IssueOfferStatus.ACCEPTED) {
             const issue = issuesMap[offer.issue_id];
             const issueStatus = issue?.status?.toUpperCase() || "";
@@ -358,7 +363,11 @@ const VendorJobsPage: React.FC = () => {
 
   // Calculate statistics
   const stats = useMemo(() => {
-    const acceptedOffers = vendorOffers.filter((o) => o.status === IssueOfferStatus.ACCEPTED);
+    const acceptedOffers = vendorOffers.filter(
+      (o) =>
+        o.status === IssueOfferStatus.ACCEPTED ||
+        o.status === IssueOfferStatus.PENDING
+    );
     
     // Separate active and completed based on issue status
     const active = acceptedOffers.filter((offer) => {
@@ -419,6 +428,15 @@ const VendorJobsPage: React.FC = () => {
       );
     }
     
+    if (offer.status === IssueOfferStatus.PENDING) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+          <FontAwesomeIcon icon={faHourglass} className="w-3 h-3" />
+          Update pending
+        </span>
+      );
+    }
+
     if (offer.status === IssueOfferStatus.ACCEPTED) {
       // Check if work is completed (client approved)
       if (isIssueCompleted(issueStatus)) {
@@ -614,14 +632,16 @@ const VendorJobsPage: React.FC = () => {
                     </div>
                     
                     {/* Only show address for accepted offers */}
-                    {offer.status === IssueOfferStatus.ACCEPTED && listing && (
+                    {(offer.status === IssueOfferStatus.ACCEPTED ||
+                      offer.status === IssueOfferStatus.PENDING) && listing && (
                       <p className="text-sm text-gray-600 mb-1">
                         {listing.address}, {listing.city}, {listing.state}
                       </p>
                     )}
 
                     {/* Homeowner name (for accepted offers) */}
-                    {offer.status === IssueOfferStatus.ACCEPTED && listing?.user_id && (
+                    {(offer.status === IssueOfferStatus.ACCEPTED ||
+                      offer.status === IssueOfferStatus.PENDING) && listing?.user_id && (
                       <p className="text-sm text-gray-600 mb-2 flex items-center gap-1.5">
                         <FontAwesomeIcon icon={faUser} className="w-3 h-3 text-gray-400" />
                         <UserName userId={listing.user_id} />
@@ -629,7 +649,8 @@ const VendorJobsPage: React.FC = () => {
                     )}
 
                     {/* Progress indicator for accepted offers */}
-                    {offer.status === IssueOfferStatus.ACCEPTED && (() => {
+                    {(offer.status === IssueOfferStatus.ACCEPTED ||
+                      offer.status === IssueOfferStatus.PENDING) && (() => {
                       const issueStatus = issue?.status?.toUpperCase() || "";
                       const completed = isIssueCompleted(issue?.status);
                       const inProgress = issueStatus.includes("IN_PROGRESS");

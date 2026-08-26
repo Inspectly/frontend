@@ -123,8 +123,9 @@ const IssueDetails: React.FC<IssueDetailsProps> = ({
 
   const isVendor = userType === "vendor";
   const acceptedOffer = useMemo(() => {
-    const byStatus = offers.find(
-      (offer) => offer.status === IssueOfferStatus.ACCEPTED
+    const byStatus = offers.find((offer) =>
+      offer.status === IssueOfferStatus.ACCEPTED ||
+      offer.status === IssueOfferStatus.PENDING
     );
     if (byStatus) return byStatus;
     if (issue?.vendor_id) {

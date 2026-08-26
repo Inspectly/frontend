@@ -421,12 +421,24 @@ const ClientDashboard: React.FC<DashboardProps> = ({ user }) => {
     }, {} as Record<number, Vendor>);
   }, [allVendors]);
 
+  const updateItems = useMemo(() => {
+    return filteredIssuesByUser.filter((i) => {
+      const offers = offersByIssueId[i.id] || [];
+      return offers.some((o) => o.status === IssueOfferStatus.PENDING);
+    });
+  }, [filteredIssuesByUser, offersByIssueId]);
+
   // Get items with pending quotes (no offer accepted yet - client still needs to choose)
   const quoteItems = useMemo(() => {
     return filteredIssuesByUser.filter(i => {
       const offers = offersByIssueId[i.id] || [];
       const hasPendingOffer = offers.some(o => o.status === IssueOfferStatus.RECEIVED);
-      const hasAcceptedOffer = offers.some(o => o.status === IssueOfferStatus.ACCEPTED) || !!i.vendor_id;
+      const hasAcceptedOffer =
+        offers.some(
+          (o) =>
+            o.status === IssueOfferStatus.ACCEPTED ||
+            o.status === IssueOfferStatus.PENDING
+        ) || !!i.vendor_id;
       return hasPendingOffer && !hasAcceptedOffer;
     });
   }, [filteredIssuesByUser, offersByIssueId]);
@@ -460,6 +472,9 @@ const ClientDashboard: React.FC<DashboardProps> = ({ user }) => {
     if (approvalItems.length > 0) {
       parts.push(`${pluralize(approvalItems.length, "approval", "approvals")} ready to sign off`);
     }
+    if (updateItems.length > 0) {
+      parts.push(`${pluralize(updateItems.length, "price update", "price updates")} to review`);
+    }
     if (quoteItems.length > 0) {
       parts.push(`${pluralize(quoteItems.length, "quote", "quotes")} pending decision`);
     }
@@ -487,7 +502,7 @@ const ClientDashboard: React.FC<DashboardProps> = ({ user }) => {
     // Capitalize the first part
     parts[0] = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
     return parts.join(" · ");
-  }, [isNewUser, approvalItems.length, quoteItems.length, pendingAssessments.length, confirmedAssessments]);
+  }, [isNewUser, approvalItems.length, updateItems.length, quoteItems.length, pendingAssessments.length, confirmedAssessments]);
 
   // Summary cards: three KPIs above Active Projects (Active Issues / Pending Quotes / Active Projects)
   const summaryMetrics = useMemo(() => {
@@ -499,7 +514,7 @@ const ClientDashboard: React.FC<DashboardProps> = ({ user }) => {
     );
 
     // "Needs attention" = approvals + pending-quote decisions (the two user-blocked buckets)
-    const needsAttentionCount = approvalItems.length + quoteItems.length;
+    const needsAttentionCount = approvalItems.length + quoteItems.length + updateItems.length;
 
     // Pending quote $ exposure — sum of every pending offer price across all quote items
     let pendingQuotesAmount = 0;
@@ -515,7 +530,11 @@ const ClientDashboard: React.FC<DashboardProps> = ({ user }) => {
     // Active projects = in-flight issues that have an accepted/assigned vendor (contracted work)
     const activeProjects = activeIssues.filter((i) => {
       const offers = offersByIssueId[i.id] || [];
-      const hasAccepted = offers.some((o) => o.status === IssueOfferStatus.ACCEPTED);
+      const hasAccepted = offers.some(
+        (o) =>
+          o.status === IssueOfferStatus.ACCEPTED ||
+          o.status === IssueOfferStatus.PENDING
+      );
       return hasAccepted || !!i.vendor_id;
     });
 
@@ -529,7 +548,7 @@ const ClientDashboard: React.FC<DashboardProps> = ({ user }) => {
       activeProjectsTotal: activeProjects.length,
       inProgressCount,
     };
-  }, [filteredIssuesByUser, approvalItems, quoteItems, offersByIssueId]);
+  }, [filteredIssuesByUser, approvalItems, quoteItems, updateItems, offersByIssueId]);
 
   // Home Health Score inputs — derived from issue + user-blocked workload
   const homeHealthInputs = useMemo(() => {
@@ -547,6 +566,7 @@ const ClientDashboard: React.FC<DashboardProps> = ({ user }) => {
     const userBlockedIds = new Set<number>();
     approvalItems.forEach((i) => userBlockedIds.add(i.id));
     quoteItems.forEach((i) => userBlockedIds.add(i.id));
+    updateItems.forEach((i) => userBlockedIds.add(i.id));
     let overdueCount = 0;
     userBlockedIds.forEach((id) => {
       const issue = filteredIssuesByUser.find((i) => i.id === id);
@@ -564,7 +584,7 @@ const ClientDashboard: React.FC<DashboardProps> = ({ user }) => {
       highSeverityOpen,
       overdueCount,
     };
-  }, [filteredIssuesByUser, approvalItems, quoteItems]);
+  }, [filteredIssuesByUser, approvalItems, quoteItems, updateItems]);
 
   // Activity feed memo lives with the Notifications dropdown — both are
   // temporarily hidden. See the import block at the top of this file for how
@@ -597,6 +617,7 @@ const ClientDashboard: React.FC<DashboardProps> = ({ user }) => {
   // there's no user-blocking work left.
   const isHeroQuiet =
     quoteItems.length === 0 &&
+    updateItems.length === 0 &&
     approvalItems.length === 0 &&
     pendingAssessments.length === 0 &&
     !isNewUser;

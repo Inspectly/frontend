@@ -265,12 +265,47 @@ export enum IssueOfferStatus {
   RECEIVED = "Bid_Status.RECEIVED",
   ACCEPTED = "Bid_Status.ACCEPTED",
   REJECTED = "Bid_Status.REJECTED",
+  PENDING = "Bid_Status.PENDING",
 }
 
 export const ISSUE_OFFER_STATUS_LABELS: Record<IssueOfferStatus, string> = {
   [IssueOfferStatus.RECEIVED]: "Received",
   [IssueOfferStatus.ACCEPTED]: "Accepted",
   [IssueOfferStatus.REJECTED]: "Rejected",
+  [IssueOfferStatus.PENDING]: "Update pending",
+};
+
+export enum OfferUpdateStatus {
+  PENDING = "pending",
+  ACCEPTED = "accepted",
+  REJECTED = "rejected",
+  WITHDRAWN = "withdrawn",
+  EXPIRED = "expired",
+}
+
+export const OFFER_UPDATE_STATUS_LABELS: Record<OfferUpdateStatus, string> = {
+  [OfferUpdateStatus.PENDING]: "Pending",
+  [OfferUpdateStatus.ACCEPTED]: "Accepted",
+  [OfferUpdateStatus.REJECTED]: "Rejected",
+  [OfferUpdateStatus.WITHDRAWN]: "Withdrawn",
+  [OfferUpdateStatus.EXPIRED]: "Expired",
+};
+
+export type IssueOfferUpdate = {
+  id: number;
+  offer_id: number;
+  price: number;
+  status: OfferUpdateStatus;
+  reason: string;
+  created_at: string;
+  updated_at?: string;
+};
+
+export type IssueOfferUpdateWrite = {
+  offer_id: number;
+  price: number;
+  reason: string;
+  status?: OfferUpdateStatus | string;
 };
 
 export enum UserType {

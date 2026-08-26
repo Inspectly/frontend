@@ -6,7 +6,6 @@ import { getIssueImageUrls } from "../utils/issueImageUtils";
 import {
   IssueAssessment,
   IssueOffer,
-  IssueOfferStatus,
   IssueStatus,
   IssueType,
   Listing,
@@ -50,6 +49,7 @@ import AssessmentReviewTab from "./AssessmentReviewTab";
 import VendorReviewModal from "./VendorReviewModal";
 import { useCreateVendorReviewMutation } from "../features/api/vendorReviewsApi";
 import { BUTTON_HOVER } from "../styles/shared";
+import { isWonOfferStatus } from "../utils/offerStatus";
 
 export interface HomeownerIssueCardProps {
   issue: IssueType;
@@ -90,9 +90,7 @@ const HomeownerIssueCard: React.FC<HomeownerIssueCardProps> = ({
   } = useGetOffersByIssueIdQuery(issue?.id, { skip: !issue?.id });
 
   const acceptedOffer = useMemo(() => {
-    const byStatus = offers.find(
-      (offer) => offer.status === IssueOfferStatus.ACCEPTED
-    );
+    const byStatus = offers.find((offer) => isWonOfferStatus(offer.status));
     if (byStatus) return byStatus;
     if (issue?.vendor_id) {
       return offers.find((offer) => offer.vendor_id === issue.vendor_id);
